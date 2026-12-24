@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:redox_tv/core/theme/redox_shapes.dart';
@@ -77,7 +76,7 @@ Future<void> _load(WidgetTester tester) async {
   }
 }
 
-/// REDOX_SNAPSHOT=1 ve REDOX_LOGOS=<klasör>: gerçek logolar karoda,
+/// `REDOX_SNAPSHOT=1` ve `REDOX_LOGOS=klasör`: gerçek logolar karoda,
 /// build/logo/karolar.png.
 void main() {
   setUp(() {
