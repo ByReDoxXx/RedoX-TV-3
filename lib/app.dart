@@ -19,6 +19,7 @@ import 'core/content/watch_progress.dart';
 import 'core/playback/frame_grabber.dart';
 import 'core/playback/radio_controller.dart';
 import 'core/playback/stream_probe.dart';
+import 'core/platform/channel_link.dart';
 import 'core/platform/system_text_input.dart';
 import 'core/remote/remote_host.dart';
 import 'features/home/home_content.dart';
@@ -93,8 +94,11 @@ class _RedoxAppState extends State<RedoxApp> {
   final _navigator = GlobalKey<NavigatorState>();
 
   /// İzleyen profil; null iken seçim ekranı. Ayarlar › Açılış'ta "Kim
-  /// izliyor?" kapalıysa son profil doğrudan açılır.
-  late Profile? _profile = AppSettings.instance.askProfile ? null : widget.profiles?.byId(widget.profiles?.lastId);
+  /// izliyor?" kapalıysa ya da uygulama kanal bağlantısıyla açıldıysa son
+  /// profil doğrudan açılır.
+  late Profile? _profile = AppSettings.instance.askProfile && ChannelLink.pending.value == null
+      ? null
+      : widget.profiles?.byId(widget.profiles?.lastId);
 
   /// Seçim ekranına profil hapından gelindiyse önceki profil (Geri ona döner).
   Profile? _previous;
@@ -103,6 +107,7 @@ class _RedoxAppState extends State<RedoxApp> {
   void initState() {
     super.initState();
     widget.tv.addListener(_prefetch);
+    ChannelLink.pending.addListener(_onLink);
     // Telefon kumandası bağlıyken yazı telefondan (cihaz klavyesi açılmaz).
     if (widget.remote case final remote?) {
       SystemTextInput.phoneInput = (title, value, kind) {
@@ -117,6 +122,7 @@ class _RedoxAppState extends State<RedoxApp> {
   @override
   void dispose() {
     widget.tv.removeListener(_prefetch);
+    ChannelLink.pending.removeListener(_onLink);
     if (widget.remote != null) SystemTextInput.phoneInput = null;
     super.dispose();
   }
@@ -146,6 +152,12 @@ class _RedoxAppState extends State<RedoxApp> {
     _profile = p;
     _previous = null;
   });
+
+  /// Seçim ekranı dururken kanal bağlantısı geldi: son profille sürer.
+  void _onLink() {
+    final last = widget.profiles?.byId(widget.profiles?.lastId);
+    if (ChannelLink.pending.value != null && _profile == null && last != null) _select(last);
+  }
 
   void _switchProfile() {
     widget.frames?.pause();

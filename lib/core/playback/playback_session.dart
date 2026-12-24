@@ -272,7 +272,9 @@ class PlaybackSession extends ChangeNotifier {
   }
 
   /// Kanal değiştir: +1 sonraki, -1 önceki (dizinin ucunda başa döner).
-  void zap(int delta) => _open((_index + delta) % channels.length);
+  void zap(int delta) {
+    if (channels.length > 1) _open((_index + delta) % channels.length);
+  }
 
   /// Dizideki kanalı aç.
   void openAt(int index) => _open(index);

@@ -21,6 +21,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Ana ekrandan doğrudan kanal (ChannelLink): redoxtv://kanal/12?ad=TV8,
+                 yarım kalan film/dizi: redoxtv://devam/<kimlik>.
+                 Flutter'ın kendi yönlendirmesi kapalı, bağlantıyı ChannelLink okur. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="redoxtv" android:host="kanal" />
+                <data android:host="devam" />
+            </intent-filter>
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
         </activity>
+        <!-- "İzlemeye devam et" rafı; okuyanı ContinueProvider denetler. -->
+        <provider
+            android:name=".ContinueProvider"
+            android:authorities="${applicationId}.devam"
+            android:exported="true" />
     </application>
 </manifest>

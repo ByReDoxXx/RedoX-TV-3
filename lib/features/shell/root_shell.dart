@@ -14,6 +14,8 @@ import '../../core/content/user_sources.dart';
 import '../../core/content/series_catalog.dart';
 import '../../core/content/profiles.dart';
 import '../../core/content/watch_history.dart';
+import '../../core/platform/channel_link.dart';
+import '../../core/platform/continue_share.dart';
 import '../../core/playback/frame_grabber.dart';
 import '../../core/layout/form_factor.dart';
 import '../../core/navigation/destinations.dart';
@@ -192,10 +194,20 @@ class _RootShellState extends State<RootShell> {
     _playback.addListener(_onPlayback);
     widget.radio?.addListener(_onRadio);
     Tmdb.key.current.addListener(_tmdbChanged);
+    ChannelLink.pending.addListener(_openLink);
+    if (FormFactor.current == FormFactor.tv) {
+      widget.progress?.addListener(_shareContinue);
+      _locks.addListener(_shareContinue);
+      _shareContinue();
+    }
     _reminderTimer = Timer.periodic(const Duration(seconds: 20), (_) => unawaited(_checkReminders()));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncFrames();
-      if (widget.openLastChannel) _openLast();
+      if (ChannelLink.pending.value != null) {
+        unawaited(_openLink());
+      } else if (widget.openLastChannel) {
+        _openLast();
+      }
     });
   }
 
@@ -208,6 +220,9 @@ class _RootShellState extends State<RootShell> {
       ..removeListener(_onPlayback)
       ..dispose();
     Tmdb.key.current.removeListener(_tmdbChanged);
+    ChannelLink.pending.removeListener(_openLink);
+    widget.progress?.removeListener(_shareContinue);
+    _locks.removeListener(_shareContinue);
     _reminderTimer?.cancel();
     _split.dispose();
     super.dispose();
@@ -259,6 +274,57 @@ class _RootShellState extends State<RootShell> {
     // altındaki kapsamda; burada yok).
     if (channel == null || _locks.blocks(ContentLocks.channel(channel.number)) || !mounted) return;
     unawaited(_watch(context, channel));
+  }
+
+  /// TV ana ekranının "Devam et" kartları; çocuk profilinde boş.
+  void _shareContinue() {
+    final recent = _kids ? const <ProgressEntry>[] : widget.progress?.recent ?? const <ProgressEntry>[];
+    unawaited(ContinueShare.publish(ContinueShare.encode(recent, blocked: (e) => _locks.blocks(ContentLocks.item(e.url)))));
+  }
+
+  /// TV ana ekranından gelen kanal ya da yarım kalan kayıt; açık oynatıcı kapanır.
+  Future<void> _openLink() async {
+    final link = ChannelLink.pending.value;
+    if (link == null || !mounted) return;
+    ChannelLink.pending.value = null;
+    if (link.resumeId != null) return _openContinue(link);
+    final channel = link.find(_tv.channels);
+    // Kilitli kanal bağlantıyla açılmaz (PIN sorusu kabuğun altındaki kapsamda).
+    final locked = channel != null && _locks.blocks(ContentLocks.channel(channel.number));
+    if (channel == null || locked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(locked ? '${channel.name} kilitli.' : 'Kanal bulunamadı: ${link.name ?? link.number}')),
+      );
+      return;
+    }
+    await _closePlayer();
+    if (!mounted) return;
+    await _watch(context, channel, only: link.only);
+    // Çocuk modu: oynatıcıdan çıkınca ana ekrana dönülür. Araya yeni bağlantı
+    // girdiyse (oynatıcıyı o kapattı) uygulama açık kalır.
+    if (link.only && mounted && !_linkBusy) await ChannelLink.leave();
+  }
+
+  Future<void> _openContinue(ChannelLink link) async {
+    final entry = _kids ? null : link.findProgress(widget.progress?.recent ?? const []);
+    if (entry == null || _locks.blocks(ContentLocks.item(entry.url))) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yarım kalan kayıt bulunamadı.')));
+      return;
+    }
+    await _closePlayer();
+    if (mounted) await _resume(context, entry);
+  }
+
+  /// Bağlantı açık oynatıcıyı kapatıyor.
+  bool _linkBusy = false;
+
+  Future<void> _closePlayer() async {
+    _linkBusy = true;
+    final shell = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == shell || route.isFirst);
+    // Kapanan oynatıcının _watch'ı önce bitsin (kare alma durumunu o sıfırlar).
+    await Future<void>.delayed(Duration.zero);
+    _linkBusy = false;
   }
 
   /// Program hatırlatıcıları: vakti geleni sorar (oynatıcının üstünde de);
@@ -492,12 +558,13 @@ class _RootShellState extends State<RootShell> {
   /// bütün kanallarda gezer (kategori süzgecinden bağımsız).
   /// [from]: kanalın listesi (Kaynaklar'daki klasör); null ise TV kanalları.
   /// Klasör kanalları izleme geçmişine yazılmaz (numaraları ana listeyle
-  /// çakışır).
+  /// çakışır). [only]: ▲▼ yok, yalnız bu kanal.
   Future<void> _watch(
     BuildContext context,
     LiveChannel c, {
     List<LiveChannel>? from,
     PlayerMode mode = PlayerMode.live,
+    bool only = false,
   }) async {
     // Kilitli kanal PIN ister; oynatıcıda ▲▼ açılmamış kilitli kanallara
     // girmez (listeden çıkar).
@@ -508,7 +575,7 @@ class _RootShellState extends State<RootShell> {
     if (!context.mounted) return;
     final list = [
       for (final x in from ?? _tv.channels)
-        if (x == c || !_locks.blocks(lockOf(x))) x,
+        if (x == c || (!only && !_locks.blocks(lockOf(x)))) x,
     ];
     // TV kanalı başlayınca radyo susar.
     unawaited(widget.radio?.stop());

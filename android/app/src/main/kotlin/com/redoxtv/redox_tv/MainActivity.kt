@@ -3,6 +3,7 @@ package com.redoxtv.redox_tv
 import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -27,6 +28,10 @@ class MainActivity : FlutterActivity() {
     private var pipEnabled = false
     private var pipChannel: MethodChannel? = null
 
+    /** TV ana ekranından doğrudan kanal: `redoxtv://kanal/<numara>?ad=<ad>`, `redoxtv://devam/<kimlik>` (tv manifesti). */
+    private var linkChannel: MethodChannel? = null
+    private var launchLink: String? = null
+
     /** Takılı oynatıcı kapatılamadı: Dart tarafından uzun yaşayamaz. */
     private var leftoverPlayer = false
 
@@ -44,6 +49,29 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         if (isTv) VideoSurfaceHost(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Son uygulamalardan dönüşte eski bağlantı yeniden açılmaz.
+        val recent = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        launchLink = if (recent) null else linkOf(intent)
+        linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "redox/kanal").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "al") {
+                    result.success(launchLink)
+                    launchLink = null
+                } else if (call.method == "arka") {
+                    result.success(moveTaskToBack(true))
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "redox/devam").setMethodCallHandler { call, result ->
+            if (call.method == "yaz") {
+                ContinueProvider.write(applicationContext, call.arguments as String)
+                result.success(null)
+            } else {
+                result.notImplemented()
+            }
+        }
         // Resim içinde resim: oynatıcı "etkin" der; Android 12+ kendiliğinden
         // girer (setAutoEnterEnabled), öncesinde onUserLeaveHint'te girilir.
         // Pencere kipi değişince Dart'a "kip" (oynatıcı denetimleri gizler).
@@ -108,6 +136,14 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun linkOf(intent: Intent?): String? =
+        intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data?.takeIf { it.scheme == "redoxtv" }?.toString()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        linkOf(intent)?.let { linkChannel?.invokeMethod("ac", it) }
     }
 
     /**

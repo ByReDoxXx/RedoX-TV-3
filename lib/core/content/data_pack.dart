@@ -26,16 +26,21 @@ class DataPackException implements Exception {
 /// şifreleme kopyalamayı zorlaştırır ama engellemez; değiştirmeyi imza önler
 /// (imzanın gizli anahtarı yalnız GitHub Secrets'tadır).
 class DataPack {
-  const DataPack({required this.dataKey, required this.signPublicKey});
+  const DataPack({required this.dataKey, required this.signPublicKey, this.nextSignPublicKey});
 
   /// Uygulamanın anahtarları: şifre anahtarı derlemede verilir
   /// (`--dart-define=REDOX_DATA_KEY=…`), imzanın açık anahtarı koddadır.
   factory DataPack.app() => DataPack(
     dataKey: base64.decode(const String.fromEnvironment('REDOX_DATA_KEY')),
     signPublicKey: base64.decode(_signPublic),
+    nextSignPublicKey: base64.decode(_nextSignPublic),
   );
 
   static const _signPublic = 'mRBGuY6gVnBM9Tavz3sbwHN3a2LpfplvB/sAG9BxJuw=';
+
+  /// Yenilenecek imza anahtarının açığı: paketler bu anahtara geçene kadar
+  /// ikisi de kabul edilir (design/DESIGN-KARARLAR.md, anahtar yenileme).
+  static const _nextSignPublic = 'tmCuogY/ekJAP/ry1H1/V6FK/dWkIOe30HwTrS+fgcE=';
 
   static const channels = 1;
   static const epg = 2;
@@ -43,6 +48,7 @@ class DataPack {
 
   final List<int> dataKey;
   final List<int> signPublicKey;
+  final List<int>? nextSignPublicKey;
 
   static final _magic = ascii.encode('RDX1');
   static const _header = 5;
@@ -61,13 +67,15 @@ class DataPack {
     if (data[4] != kind) throw DataPackException('tür ${data[4]}, beklenen $kind');
 
     final signedEnd = data.length - _signature;
-    final valid = await Ed25519().verify(
+    Future<bool> signedBy(List<int> key) => Ed25519().verify(
       Uint8List.sublistView(data, 0, signedEnd),
       signature: Signature(
         Uint8List.sublistView(data, signedEnd),
-        publicKey: SimplePublicKey(signPublicKey, type: KeyPairType.ed25519),
+        publicKey: SimplePublicKey(key, type: KeyPairType.ed25519),
       ),
     );
+    final next = nextSignPublicKey;
+    final valid = await signedBy(signPublicKey) || (next != null && await signedBy(next));
     if (!valid) throw const DataPackException('imza tutmuyor');
 
     final List<int> plain;

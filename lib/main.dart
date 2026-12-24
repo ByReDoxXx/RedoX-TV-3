@@ -23,6 +23,7 @@ import 'core/content/tmdb.dart';
 import 'core/content/user_sources.dart';
 import 'core/content/watch_history.dart';
 import 'core/content/watch_progress.dart';
+import 'core/platform/channel_link.dart';
 import 'core/platform/device_controls.dart';
 import 'core/playback/engine/late_closer.dart';
 import 'core/playback/frame_grabber.dart';
@@ -113,6 +114,8 @@ Future<void> main() async {
     );
     unawaited(remote.start().catchError((Object _) {}));
   }
+  // TV ana ekranından doğrudan kanal açma.
+  if (FormFactor.current == FormFactor.tv) await ChannelLink.listen();
   // Anasayfa kartlarında yayından gerçek kare (FrameStore); "Kim izliyor?"
   // ekranı dururken alınmaya başlar.
   runApp(

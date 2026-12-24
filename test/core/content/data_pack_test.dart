@@ -32,6 +32,21 @@ void main() {
     await rejects(t.reader.open(bin, kind: DataPack.channels), 'imza');
   });
 
+  test('anahtar yenilenirken eski ve yeni anahtarın paketleri açılır', () async {
+    final next = await TestPack.create();
+    final both = DataPack(
+      dataKey: t.dataKey,
+      signPublicKey: t.reader.signPublicKey,
+      nextSignPublicKey: next.reader.signPublicKey,
+    );
+    for (final signer in [t, next]) {
+      final bin = await signer.seal({'a': 1}, kind: DataPack.channels);
+      expect(await both.open(bin, kind: DataPack.channels), {'a': 1});
+    }
+    final stranger = await (await TestPack.create()).seal({'a': 1}, kind: DataPack.channels);
+    await rejects(both.open(stranger, kind: DataPack.channels), 'imza');
+  });
+
   test('tür karışmaz: EPG paketi kanal diye açılmaz', () async {
     final bin = await t.seal({'a': 1}, kind: DataPack.epg);
     await rejects(t.reader.open(bin, kind: DataPack.channels), 'tür');
