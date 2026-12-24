@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../content/app_settings.dart';
 import '../../content/diagnostics.dart';
@@ -45,6 +46,7 @@ class MediaKitEngine implements PlaybackEngine {
           Diagnostics.instance.log('oynatıcı', 'açılışta oynuyor=$v, ${_opening.elapsedMilliseconds} ms');
         }
         _update(_state.value.copyWith(playing: v));
+        _keepAwake(v);
       }),
       s.buffering.listen((v) => _update(_state.value.copyWith(buffering: v))),
       s.width.listen((v) => unawaited(_onWidth(v))),
@@ -862,8 +864,21 @@ class MediaKitEngine implements PlaybackEngine {
     );
   }
 
+  /// Yerel yüzeyde (TV tam ekran) oynarken ekran açık kalır: TV'nin ekran
+  /// koruyucusu film sırasında devreye giriyordu (Philips'te görüldü).
+  /// Dokudaki görüntüde bunu media_kit'in Video bileşeni kendisi yapar.
+  bool _awake = false;
+
+  void _keepAwake(bool playing) {
+    final want = playing && _surface != null && !_disposed;
+    if (want == _awake) return;
+    _awake = want;
+    unawaited(WakelockPlus.toggle(enable: want).then<void>((_) {}, onError: (Object _) {}));
+  }
+
   @override
   Future<void> dispose() async {
+    _keepAwake(false);
     _watchdog?.stop();
     // Kapatmadan önce çekirdek yanıt veriyor mu: takılıysa kapatma çağrısı da
     // arayüzü dondurur (Geri ile çıkarken). O zaman oynatıcı bırakılır; uygulama
