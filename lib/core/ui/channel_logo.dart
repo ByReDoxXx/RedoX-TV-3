@@ -13,11 +13,16 @@ class ChannelLogo extends StatelessWidget {
   final String name;
   final String? logoUrl;
 
-  /// Karonun kenarı, alanın kısa kenarına oranla.
+  /// Karonun kenarı, alanın kısa kenarına oranla. 1: karo alanı doldurur;
+  /// logo yine [_inset] kadar içeride durur.
   final double size;
 
   /// Karonun alandaki yeri.
   final Alignment alignment;
+
+  /// Alanı dolduran karoda logonun kenar payı. Bu alanlar yuvarlak köşeli
+  /// kırpılır: pay yokken geniş logolar sağdan soldan kesik görünüyordu.
+  static const _inset = 0.1;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +36,7 @@ class ChannelLogo extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final side = box.biggest.shortestSide * size;
+          final inset = size < 1 ? 0.0 : side * _inset;
           final url = logoUrl;
           return Align(
             alignment: alignment,
@@ -44,7 +50,15 @@ class ChannelLogo extends StatelessWidget {
                       // Logo görünen boya küçültülerek çözülür: kaynak logolar
                       // 512–1024 px olabiliyor, onlarca kart zayıf TV belleğini
                       // ve işlemcisini yoruyordu.
-                      cacheWidth: (side * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 1024),
+                      cacheWidth: ((side - 2 * inset) * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(1, 1024),
+                      // Pay yalnız logoya: baş harfli yer tutucu karoyu doldurur.
+                      // Zemini dolu logolar karonun içinde sert köşeli durmasın.
+                      frameBuilder: (_, child, _, _) => inset == 0
+                          ? child
+                          : Padding(
+                              padding: EdgeInsets.all(inset),
+                              child: ClipRRect(borderRadius: BorderRadius.circular(RedoxRadius.xs), child: child),
+                            ),
                       errorBuilder: (_, _, _) => fallback(),
                     ),
             ),
